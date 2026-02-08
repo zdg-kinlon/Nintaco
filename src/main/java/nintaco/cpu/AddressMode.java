@@ -1,11 +1,15 @@
 package nintaco.cpu;
 
+import nintaco.shared.IntToIntFunction;
 
-import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 
-import static nintaco.util.ByteUtil.*;
+import static nintaco.util.ByteUtil.getU16High;
+import static nintaco.util.ByteUtil.toI8;
+import static nintaco.util.ByteUtil.toU16;
+import static nintaco.util.ByteUtil.toU8;
 
 public class AddressMode {
 
@@ -21,203 +25,226 @@ public class AddressMode {
         this.state = cpu.state();
     }
 
-    public void absolute_read(Consumer<Integer> op) {
-        op.accept(cpu.read_u8(cpu.read_u16_pc()));
+    public static boolean checkPageCrosseds(int addr, int offset) {
+        return getU16High(addr) != getU16High(toU16(addr + offset));
     }
 
-    public void absolute_modify(Function<Integer, Integer> op) {
+    public static int offsetInPage(int addr, int offset) {
+        return toU16(getU16High(addr), addr + offset);
+    }
+
+    public void absolute_read(IntConsumer inst) {
+        int address = cpu.read_u16_pc();
+        address = cpu.read_u8(address);
+        inst.accept(address);
+    }
+
+    public void absolute_modify(IntToIntFunction inst) {
         int address = cpu.read_u16_pc();
         int value = cpu.read_u8(address);
         cpu.write_u8(address, value);
-        value = op.apply(value);
+        value = inst.apply(value);
         cpu.write_u8(address, value);
     }
 
-    public void absolute_write(Consumer<Integer> op) {
-        op.accept(cpu.read_u16_pc());
+    public void absolute_write(IntConsumer inst) {
+        int address = cpu.read_u16_pc();
+        inst.accept(address);
     }
 
-    private void absolute_read(Consumer<Integer> op, int offset) {
-        int address_old = cpu.read_u16_pc();
-        int address_new = toU16(address_old + offset);
-        int value = cpu.read_u8(address_new);
-        if (checkPageCrossed(address_old, address_new)) {
-            cpu.read_u8(address_new);
+    private void absolute_read(IntConsumer inst, int offset) {
+        int address = cpu.read_u16_pc();
+        int value = toU16(address + offset);
+        if (checkPageCrosseds(address, offset)) {
+            cpu.read_u8(value);
         }
-        op.accept(value);
+        value = cpu.read_u8(value);
+        inst.accept(value);
     }
 
-    public void absolute_x_read(Consumer<Integer> op) {
-        absolute_read(op, reg.x());
+    public void absolute_x_read(IntConsumer inst) {
+        absolute_read(inst, reg.x());
     }
 
-    public void absolute_y_read(Consumer<Integer> op) {
-        absolute_read(op, reg.y());
+    public void absolute_y_read(IntConsumer inst) {
+        absolute_read(inst, reg.y());
     }
 
-    private void absolute_modify(Function<Integer, Integer> op, int offset) {
-        int address_old = cpu.read_u16_pc();
-        int address_new = toU16(address_old + offset);
-        cpu.read_u8((address_old & 0xFF00) | (address_new & 0x00FF));
-        address_old = cpu.read_u8(address_new);
-        cpu.write_u8(address_new, address_old);
-        address_old = op.apply(address_old);
-        cpu.write_u8(address_new, address_old);
+    private void absolute_modify(IntToIntFunction inst, int offset) {
+        int address = cpu.read_u16_pc();
+        int value = offsetInPage(address, offset);
+        cpu.read_u8(value);
+        address = toU16(address + offset);
+        value = cpu.read_u8(address);
+        cpu.write_u8(address, value);
+        value = inst.apply(value);
+        cpu.write_u8(address, value);
     }
 
-    public void absolute_x_modify(Function<Integer, Integer> op) {
-        absolute_modify(op, reg.x());
+    public void absolute_x_modify(IntToIntFunction inst) {
+        absolute_modify(inst, reg.x());
     }
 
-    public void absolute_y_modify(Function<Integer, Integer> op) {
-        absolute_modify(op, reg.y());
+    public void absolute_y_modify(IntToIntFunction inst) {
+        absolute_modify(inst, reg.y());
     }
 
-    private void absolute_write(Consumer<Integer> op, int offset) {
-        int address_old = cpu.read_u16_pc();
-        int address_new = toU16(address_old + offset);
-        cpu.read_u8((address_old & 0xFF00) | (address_new & 0x00FF));
-        op.accept(address_new);
+    private void absolute_write(IntConsumer inst, int offset) {
+        int address = cpu.read_u16_pc();
+        int value = toU16(address + offset);
+        cpu.read_u8(offsetInPage(address, offset));
+        inst.accept(value);
     }
 
-    public void absolute_x_write(Consumer<Integer> op) {
-        absolute_write(op, reg.x());
+    public void absolute_x_write(IntConsumer inst) {
+        absolute_write(inst, reg.x());
     }
 
-    public void absolute_y_write(Consumer<Integer> op) {
-        absolute_write(op, reg.y());
+    public void absolute_y_write(IntConsumer inst) {
+        absolute_write(inst, reg.y());
     }
 
-    public void zero_page_read(Consumer<Integer> op) {
-        op.accept(cpu.read_u8(cpu.read_u8_pc()));
+    public void zero_page_read(IntConsumer inst) {
+        int address = cpu.read_u8_pc();
+        address = cpu.read_u8(address);
+        inst.accept(address);
     }
 
-    public void zero_page_modify(Function<Integer, Integer> op) {
+    public void zero_page_modify(IntToIntFunction inst) {
         int address = cpu.read_u8_pc();
         int value = cpu.read_u8(address);
         cpu.write_u8(address, value);
-        value = op.apply(value);
+        value = inst.apply(value);
         cpu.write_u8(address, value);
     }
 
-    public void zero_page_write(Consumer<Integer> op) {
-        op.accept(cpu.read_u8_pc());
+    public void zero_page_write(IntConsumer inst) {
+        int address = cpu.read_u8_pc();
+        inst.accept(address);
     }
 
-    private void zero_page_read(Consumer<Integer> op, int offset) {
+    private void zero_page_read(IntConsumer inst, int offset) {
         int address = cpu.read_u8_pc();
         cpu.read_u8(address);
-        op.accept(cpu.read_u8(toU8(address + offset)));
+        inst.accept(cpu.read_u8(toU8(address + offset)));
     }
 
-    public void zero_page_x_read(Consumer<Integer> op) {
-        zero_page_read(op, reg.x());
+    public void zero_page_x_read(IntConsumer inst) {
+        zero_page_read(inst, reg.x());
     }
 
-    public void zero_page_y_read(Consumer<Integer> op) {
-        zero_page_read(op, reg.y());
+    public void zero_page_y_read(IntConsumer inst) {
+        zero_page_read(inst, reg.y());
     }
 
-    public void zero_page_x_modify(Function<Integer, Integer> op) {
+    public void zero_page_x_modify(IntToIntFunction inst) {
         int address = cpu.read_u8_pc();
         cpu.read_u8(address);
         address = toU8(address + reg.x());
         int value = cpu.read_u8(address);
         cpu.write_u8(address, value);
-        value = op.apply(value);
+        value = inst.apply(value);
         cpu.write_u8(address, value);
     }
 
-    private void zero_page_write(Consumer<Integer> op, int offset) {
+    private void zero_page_write(IntConsumer inst, int offset) {
         int address = cpu.read_u8_pc();
         cpu.read_u8(address);
-        op.accept(toU8(address + offset));
+        address = toU8(address + offset);
+        inst.accept(address);
     }
 
-    public void zero_page_x_write(Consumer<Integer> op) {
-        zero_page_write(op, reg.x());
+    public void zero_page_x_write(IntConsumer inst) {
+        zero_page_write(inst, reg.x());
     }
 
-    public void zero_page_y_write(Consumer<Integer> op) {
-        zero_page_write(op, reg.y());
+    public void zero_page_y_write(IntConsumer inst) {
+        zero_page_write(inst, reg.y());
     }
 
-    public void indirect_jmp(Consumer<Integer> op) {
-        op.accept(cpu.read_u16_bug(cpu.read_u16_pc()));
+    public void indirect_jmp(IntConsumer inst) {
+        int address = cpu.read_u16_pc();
+        address = cpu.read_u16_bug(address);
+        inst.accept(address);
     }
 
-    public void indirect_x_read(Consumer<Integer> op) {
+    public void indirect_x_read(IntConsumer inst) {
         int address = cpu.read_u8_pc();
         cpu.read_u8(address);
-        op.accept(cpu.read_u8(cpu.read_u16_bug(toU8(address + reg.x()))));
+        address = toU8(address + reg.x());
+        address = cpu.read_u16_bug(address);
+        address = cpu.read_u8(address);
+        inst.accept(address);
     }
 
-    public void indirect_x_modify(Function<Integer, Integer> op) {
+    public void indirect_x_modify(IntToIntFunction inst) {
         int value = cpu.read_u8_pc();
         cpu.read_u8(value);
-        int address = cpu.read_u16_bug(toU8(value + reg.x()));
+        int address = toU8(value + reg.x());
+        address = cpu.read_u16_bug(address);
         value = cpu.read_u8(address);
         cpu.write_u8(address, value);
-        value = op.apply(value);
+        value = inst.apply(value);
         cpu.write_u8(address, value);
     }
 
-    public void indirect_x_write(Consumer<Integer> op) {
+    public void indirect_x_write(IntConsumer inst) {
         int address = cpu.read_u8_pc();
         cpu.read_u8(address);
-        op.accept(cpu.read_u16_bug(toU8(address + reg.x())));
+        address = toU8(address + reg.x());
+        address = cpu.read_u16_bug(address);
+        inst.accept(address);
     }
 
-    public void indirect_y_read(Consumer<Integer> op) {
-        int address_old = cpu.read_u8_pc();
-        int address_new = cpu.read_u16_bug(address_old);
-        address_old = toU16(address_new + reg.y());
-        address_new = (address_new & 0xFF00) | (address_old & 0x00FF);
-        int value = cpu.read_u8(address_new);
-        if (checkPageCrossed(address_old, address_new)) {
-            value = cpu.read_u8(address_old);
+    public void indirect_y_read(IntConsumer inst) {
+        int address = cpu.read_u8_pc();
+        address = cpu.read_u16_bug(address);
+        int value = address + reg.y();
+        if (checkPageCrosseds(address, reg.y())) {
+            cpu.read_u8(value);
         }
-        op.accept(value);
+        value = cpu.read_u8(value);
+        inst.accept(value);
     }
 
-    public void indirect_y_modify(Function<Integer, Integer> op) {
+    public void indirect_y_modify(IntToIntFunction inst) {
         int address = cpu.read_u8_pc();
         int value = cpu.read_u16_bug(address);
+        address = offsetInPage(value, reg.y());
+        cpu.read_u8(address);
         address = toU16(value + reg.y());
-        value = (value & 0xFF00) | (address & 0x00FF);
-        cpu.read_u8(value);
         value = cpu.read_u8(address);
         cpu.write_u8(address, value);
-        value = op.apply(value);
+        value = inst.apply(value);
         cpu.write_u8(address, value);
     }
 
-    public void indirect_y_write(Consumer<Integer> op) {
+    public void indirect_y_write(IntConsumer inst) {
         int address = cpu.read_u8_pc();
         int value = cpu.read_u16_bug(address);
-        address = toU16(value + reg.y());
-        value = (value & 0xFF00) | (address & 0x00FF);
-        cpu.read_u8(value);
-        op.accept(address);
+        cpu.read_u8(offsetInPage(value, reg.y()));
+        value = toU16(value + reg.y());
+        inst.accept(value);
     }
 
-    public void immediate(Consumer<Integer> op) {
-        op.accept(cpu.read_u8_pc());
+    public void immediate(IntConsumer inst) {
+        int address = cpu.read_u8_pc();
+        inst.accept(address);
     }
 
-    public void implied_accumulator(Function<Integer, Integer> op) {
+    public void implied_accumulator(IntToIntFunction inst) {
         cpu.read_u8(reg.pc());
-        reg.a(op.apply(reg.a()));
+        reg.a(inst.apply(reg.a()));
     }
 
-    public void implied(Runnable op) {
+    public void implied(Runnable inst) {
         cpu.read_u8(reg.pc());
-        op.run();
+        inst.run();
     }
 
-    public void relative(Supplier<Boolean> op) {
+    public void relative(BooleanSupplier inst) {
         int offset = toI8(cpu.read_u8_pc());
-        boolean branchTaken = op.get();
+        boolean branchTaken = inst.getAsBoolean();
         if (branchTaken) {
             boolean clearNMI = false;
             boolean clearIRQ = false;
@@ -246,21 +273,26 @@ public class AddressMode {
     // https://forums.nesdev.org/viewtopic.php?p=297765
     private void _tas_ahx_shx_shy(int indexReg, int valueReg) {
         int bassAddr = cpu.read_u16_pc();
-        int address = toU16(bassAddr + indexReg);
-        boolean pageCrossed = checkPageCrossed(bassAddr, address);
+
+        boolean pageCrossed = checkPageCrosseds(bassAddr, indexReg);
+        cpu.read_u8(offsetInPage(bassAddr, indexReg));
+
         boolean hadDMA = state.hasDmcCycle();
-        cpu.read_u8(toU16(address - (pageCrossed ? 0x0100 : 0)));
-        if (pageCrossed) address &= (valueReg << 8) | toU8(address);
-        int value = hadDMA ? valueReg : toU8(valueReg & ((bassAddr >> 8) + 1));
+
+        int address = toU16(bassAddr + indexReg);
+        if (pageCrossed) {
+            address &= toU16(valueReg, address);
+        }
+        int value = hadDMA ? valueReg : (valueReg & getU16High(bassAddr + 0x100));
         cpu.write_u8(address, value);
     }
 
-    public void absolute_x_shy(Supplier<Integer> op) {
-        _tas_ahx_shx_shy(reg.x(), op.get());
+    public void absolute_x_shy(IntSupplier inst) {
+        _tas_ahx_shx_shy(reg.x(), inst.getAsInt());
     }
 
-    public void absolute_y_shx(Supplier<Integer> op) {
-        _tas_ahx_shx_shy(reg.y(), op.get());
+    public void absolute_y_shx(IntSupplier inst) {
+        _tas_ahx_shx_shy(reg.y(), inst.getAsInt());
     }
 
     public boolean checkPageCrossed(int address_old, int address_new) {
